@@ -1,0 +1,3 @@
+Welcome back to the channel. Today we are going to tell a story you have probably never heard before.
+
+Replace this text with your own script, save it as script.txt, and run generate.bat.

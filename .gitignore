@@ -1,0 +1,25 @@
+# installed by install.bat
+venv/
+python/
+uv/
+cache/
+tmp/
+
+# your data
+voice/*
+!voice/.gitkeep
+output/
+queue/
+script.txt
+*.wav
+*.mp3
+*.m4a
+
+# secrets
+**/token
+**/stored_tokens
+.env
+
+ffmpeg.exe
+__pycache__/
+installed.ok

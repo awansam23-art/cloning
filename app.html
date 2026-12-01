@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Queue</title>
+<style>
+  :root{
+    --bg:#f4f2ee; --panel:#ffffff; --ink:#1d1b18; --muted:#6f6a62; --line:#e4e0d8;
+    --accent:#c2410c; --accent-ink:#fff; --ok:#15803d; --warn:#b45309; --err:#b91c1c; --run:#1d4ed8;
+    --radius:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141311; --panel:#1d1c19; --ink:#eeeae3; --muted:#9a948a; --line:#2e2c28;
+           --accent:#f97316; --accent-ink:#1a0f06; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; --run:#60a5fa; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:18px 28px;border-bottom:1px solid var(--line)}
+  header h1{font-size:20px;margin:0;letter-spacing:.2px}
+  header .sub{color:var(--muted);font-size:13px}
+  header .spacer{flex:1}
+  main{display:grid;grid-template-columns:minmax(340px,1fr) minmax(380px,1.15fr);gap:22px;padding:22px 28px;max-width:1400px;margin:0 auto}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+  .panel h2{font-size:15px;margin:0 0 14px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px}
+  input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  textarea{min-height:340px;resize:vertical;line-height:1.5}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .row{display:grid;grid-template-columns:1fr 140px;gap:12px}
+  .meta{color:var(--muted);font-size:13px;margin-top:8px;min-height:18px}
+  button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer}
+  button:hover{border-color:var(--muted)}
+  button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;padding:12px 18px;width:100%;margin-top:16px;font-size:16px}
+  button.small{padding:5px 10px;font-size:13px}
+  button:disabled{opacity:.4;cursor:default}
+  .toggle{display:flex;align-items:center;gap:8px}
+  .pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid currentColor}
+  .s-waiting{color:var(--muted)} .s-running{color:var(--run)} .s-done{color:var(--ok)}
+  .s-error{color:var(--err)} .s-stopping{color:var(--warn)}
+  .job{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .job.running{border-color:var(--run)}
+  .job .top{display:flex;align-items:center;gap:10px}
+  .job .title{font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .job .info{color:var(--muted);font-size:13px;margin-top:6px}
+  .bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:10px;border:1px solid var(--line)}
+  .bar>div{height:100%;background:var(--run);transition:width .6s}
+  .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  audio{width:100%;margin-top:10px;height:36px}
+  pre.err{white-space:pre-wrap;font-size:12px;background:var(--bg);border-radius:8px;padding:10px;max-height:180px;overflow:auto;color:var(--err)}
+  .warn{color:var(--warn);font-size:13px;margin-top:6px}
+  .empty{color:var(--muted);text-align:center;padding:40px 10px}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .3s;pointer-events:none}
+  .toast.show{opacity:1}
+  .spots{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+  .spot{display:grid;grid-template-columns:54px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+  .spot:last-child{border-bottom:0}
+  .spot .t{font-weight:600;font-variant-numeric:tabular-nums}
+  .spot .p{font-size:13px}
+  .spot .p small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}
+  .spot .b{display:flex;gap:6px}
+  .fixrow{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--muted)}
+  .fixrow input{width:90px;padding:6px 8px}
+  .okline{color:var(--ok);font-size:13px;margin-top:8px}
+  .qhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .qhead h2{margin:0}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🎙️ Voice Queue</h1>
+    <div class="sub">Chatterbox Turbo · auto-check · runs on this PC</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="toggle">
+    <span id="runstate" class="pill s-running">Running</span>
+    <button id="pauseBtn">⏸ Pause queue</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>New script</h2>
+    <label for="title">Title (file name)</label>
+    <input id="title" placeholder="e.g. AITA roommate story 12">
+    <label for="text">Script (English)</label>
+    <textarea id="text" placeholder="Paste the full script here..."></textarea>
+    <div class="meta" id="count"></div>
+    <div class="row">
+      <div>
+        <label for="voice">Voice</label>
+        <select id="voice"></select>
+      </div>
+      <div>
+        <label for="speed">Speed</label>
+        <select id="speed">
+          <option value="1.0">1.0 (normal)</option>
+          <option value="1.05">1.05</option>
+          <option value="1.1">1.1</option>
+          <option value="1.15">1.15</option>
+          <option value="1.2">1.2</option>
+          <option value="1.25">1.25</option>
+        </select>
+      </div>
+    </div>
+    <button class="primary" id="addBtn">➕ Add to queue</button>
+  </section>
+
+  <section class="panel">
+    <div class="qhead"><h2>Queue</h2><span class="sub" id="qsum"></span></div>
+    <div id="jobs"></div>
+    <div class="qhead" style="margin-top:26px"><h2>Finished audio</h2><span class="sub" id="hsum"></span></div>
+    <div id="hist"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = {jobs:[], paused:false, voices:[], history:[]};
+let showAllHist = false;
+let voicesLoaded = "";
+const openPlayers = new Set();
+
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),2200); }
+async function api(path, body){
+  const r = await fetch(path, {method: body?"POST":"GET", headers:{"Content-Type":"application/json"}, body: body?JSON.stringify(body):undefined});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function esc(s){ return String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function toSec(t){ if(!t) return 0; const p=t.split(":").map(Number); return p.reduce((a,b)=>a*60+b,0); }
+function fmt(sec){ sec=Math.round(sec); const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
+  return h? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`; }
+
+// ~190 words/min narration; generation ~2.2x realtime incl. auto-check
+function estimate(words, speed){ const audio = words/190*60; return {audio: audio/(speed||1), gen: audio/2.2}; }
+
+$("text").addEventListener("input", updateCount);
+$("speed").addEventListener("change", updateCount);
+function updateCount(){
+  const w = $("text").value.trim().split(/\s+/).filter(Boolean).length;
+  if(!w){ $("count").textContent=""; return; }
+  const e = estimate(w, parseFloat($("speed").value));
+  $("count").textContent = `${w.toLocaleString()} words · audio ~${fmt(e.audio)} · generation ~${fmt(e.gen)}`;
+}
+
+$("addBtn").onclick = async () => {
+  const text = $("text").value.trim();
+  if(!text){ toast("Paste a script first"); return; }
+  try{
+    await api("/api/add", {title:$("title").value, text, voice:$("voice").value, speed:$("speed").value});
+    $("text").value=""; $("title").value=""; updateCount();
+    toast("Added to queue ✔"); refresh();
+  }catch(e){ toast("Error: "+e.message); }
+};
+$("pauseBtn").onclick = async () => { await api("/api/pause", {paused: !state.paused}); refresh(); };
+
+async function act(path, id, extra){ try{ await api(path, Object.assign({id}, extra||{})); refresh(); }catch(e){ toast("Error: "+e.message); } }
+async function copyBack(id){
+  const j = await api("/api/script", {id});
+  $("text").value = j.text; $("title").value = j.title + " (2)"; updateCount(); window.scrollTo({top:0,behavior:"smooth"});
+}
+
+function render(){
+  // voices
+  const vkey = state.voices.join("|");
+  if(vkey !== voicesLoaded){
+    const cur = $("voice").value;
+    $("voice").innerHTML = state.voices.length
+      ? state.voices.map((v,i)=>`<option value="${esc(v)}">${esc(v)}${i===0?" (newest)":""}</option>`).join("")
+      : `<option value="">voice folder is empty</option>`;
+    if(state.voices.includes(cur)) $("voice").value = cur;
+    voicesLoaded = vkey;
+  }
+  // header
+  $("pauseBtn").textContent = state.paused ? "▶ Resume queue" : "⏸ Pause queue";
+  $("runstate").textContent = state.paused ? "Paused" : "Running";
+  $("runstate").className = "pill " + (state.paused ? "s-stopping" : "s-running");
+
+  const jobs = state.jobs;
+  const waiting = jobs.filter(j=>j.status==="waiting");
+  let leftSec = waiting.reduce((a,j)=>a+estimate(j.words, j.speed).gen, 0);
+  const run = jobs.find(j=>j.status==="running");
+  if(run) leftSec += toSec(run.eta) || estimate(run.words, run.speed).gen;
+  $("qsum").textContent = jobs.length ? `${waiting.length + (run?1:0)} left · ~${fmt(leftSec)}` : "";
+
+  // keep audio players that are playing
+  const playing = {};
+  document.querySelectorAll("audio").forEach(a=>{ if(!a.paused || a.currentTime>0) playing[a.dataset.id]=a; });
+
+  renderHistory();
+  if(!jobs.length){
+    $("jobs").innerHTML = `<div class="empty">The queue is empty.<br>Paste a script on the left and click "Add to queue".</div>`;
+    restore(playing); return;
+  }
+
+  const label = {waiting:"Waiting", running:"Generating", done:"Done", error:"Error", stopping:"Stopping"};
+  $("jobs").innerHTML = jobs.map((j, idx) => {
+    const pct = j.total ? Math.round(100*j.done/j.total) : (j.status==="done"?100:0);
+    const e = estimate(j.words, j.speed);
+    let info = `${(j.words||0).toLocaleString()} words · voice: ${esc(j.voice||"newest")} · speed ${j.speed}`;
+    let body = "";
+    if(j.status==="running"){
+      body += `<div class="bar"><div style="width:${pct}%"></div></div>
+        <div class="info">${j.total?`Chunk ${j.done}/${j.total} · ~${esc(j.eta)} left · redone: ${j.retries||0}`:esc(j.phase||"Starting...")}</div>`;
+    } else if(j.status==="waiting"){
+      body += `<div class="info">Estimate: audio ~${fmt(e.audio)}, generation ~${fmt(e.gen)}</div>`;
+      if(j.note) body += `<div class="warn">${esc(j.note)}</div>`;
+    } else if(j.status==="done"){
+      info += ` · ${esc(j.length||"")} · ${esc(j.finished||"")}`;
+      if(j.mp3 || j.wav) body += `<audio controls preload="none" data-id="${j.id}" src="/file/${encodeURIComponent(j.mp3||j.wav)}"></audio>`;
+      if(j.check) body += `<div class="warn">⚠ ${esc(j.check_count)} spot(s) to listen to · <a href="/file/${encodeURIComponent(j.check)}" target="_blank">view list</a></div>`;
+    } else if(j.status==="error"){
+      body += `<pre class="err">${esc(j.error||"")}</pre>`;
+    }
+    const btns = [];
+    if(j.status==="waiting"){
+      btns.push(`<button class="small" ${idx===0||jobs[idx-1].status!=="waiting"?"disabled":""} onclick="act('/api/move','${j.id}',{dir:'up'})">↑</button>`);
+      btns.push(`<button class="small" ${idx===jobs.length-1?"disabled":""} onclick="act('/api/move','${j.id}',{dir:'down'})">↓</button>`);
+    }
+    if(j.status==="running") btns.push(`<button class="small" onclick="act('/api/stop','${j.id}')">⏸ Stop</button>`);
+    if(j.status==="done"){
+      btns.push(`<button class="small" onclick="act('/api/open','${j.id}',{what:'mp3'})">📂 Show in folder</button>`);
+      btns.push(`<a class="small" href="/file/${encodeURIComponent(j.mp3||j.wav)}" download><button class="small">⬇ Download</button></a>`);
+    }
+    if(j.status==="error" || j.status==="done") btns.push(`<button class="small" onclick="act('/api/retry','${j.id}')">↻ Generate again</button>`);
+    btns.push(`<button class="small" onclick="copyBack('${j.id}')">✎ Copy</button>`);
+    btns.push(`<button class="small" onclick="if(confirm('Remove this script from the queue?'))act('/api/remove','${j.id}')">✕ Remove</button>`);
+    return `<div class="job ${j.status}">
+      <div class="top"><span class="title">${esc(j.title)}</span><span class="pill s-${j.status}">${label[j.status]||j.status}</span></div>
+      <div class="info">${info}</div>${body}<div class="actions">${btns.join("")}</div></div>`;
+  }).join("");
+
+  restore(playing);
+}
+
+function restore(playing){
+  for(const id in playing){
+    const fresh = document.querySelector(`audio[data-id="${id}"]`);
+    if(fresh) fresh.replaceWith(playing[id]);
+  }
+}
+
+function spotsHtml(j){
+  let h = "";
+  const fixing = state.jobs.some(q => q.type==="fix" && q.parent===j.id);
+  const spots = j.spots || [];
+  if(j.timeline){
+    if(spots.length){
+      h += `<div class="spots"><div class="warn">⚠ ${spots.length} spot(s) to check - listen to just these few seconds:</div>` +
+        spots.map(sp => `<div class="spot"><span class="t">${fmt(sp.start)}</span>
+          <span class="p">${esc(sp.problem)}<small>${esc(sp.text)}</small></span>
+          <span class="b"><button class="small" onclick="playSpot('${j.id}',${sp.start},${sp.end})">▶ Play</button>
+          <button class="small" onclick="fixSpot('${j.id}',{chunks:[${sp.i}]})">🔧 Fix</button></span></div>`).join("") +
+        (spots.length>1?`<button class="small" style="margin-top:8px" onclick="fixSpot('${j.id}',{chunks:[${spots.map(x=>x.i).join(",")}]})">🔧 Fix all ${spots.length}</button>`:"") + `</div>`;
+    } else {
+      h += `<div class="okline">✔ Auto-check found no problems.</div>`;
+    }
+    h += `<div class="fixrow">Heard a mistake? Time: <input id="at_${j.id}" placeholder="2:47"
+          onkeydown="if(event.key==='Enter')fixAt('${j.id}')"><button class="small" onclick="fixAt('${j.id}')">🔧 Fix this spot</button>
+          ${fixing?'<span class="pill s-running">fix queued</span>':''}</div>`;
+  } else if(j.check){
+    h += `<div class="warn">⚠ ${esc(j.check_count)} spot(s) to listen to · <a href="/file/${encodeURIComponent(j.check)}" target="_blank">view list</a></div>
+          <div class="fixrow">Made before "Fix" existed - use "Generate again" once to enable fixing.</div>`;
+  }
+  if(j.fixed && j.fixed.length) h += `<div class="okline">Fixed chunk(s): ${j.fixed.join(", ")}</div>`;
+  return h;
+}
+
+let stopTimer = null;
+function playSpot(id, start, end){
+  const a = document.querySelector(`audio[data-id="${id}"]`);
+  if(!a) return;
+  document.querySelectorAll("audio").forEach(x=>{ if(x!==a) x.pause(); });
+  const go = () => { a.currentTime = Math.max(0, start - 1); a.play(); clearTimeout(stopTimer);
+                     stopTimer = setTimeout(()=>a.pause(), (end - start + 2) * 1000); };
+  if(a.readyState >= 1) go(); else { a.preload = "auto"; a.addEventListener("loadedmetadata", go, {once:true}); a.load(); }
+}
+async function fixSpot(id, body){
+  try{ const r = await api("/api/fix", Object.assign({id}, body)); toast(`Fix queued (chunk ${r.chunks.join(", ")}) - takes about a minute`); refresh(); }
+  catch(e){ toast(e.message); }
+}
+function fixAt(id){
+  const v = $("at_"+id).value.trim();
+  if(!/^\d{1,2}(:\d{1,2}){1,2}$/.test(v)){ toast("Type the time like 2:47"); return; }
+  fixSpot(id, {at: v});
+}
+
+function renderHistory(){
+  const h = state.history || [];
+  $("hsum").textContent = h.length ? `${h.length} files` : "";
+  if(!h.length){ $("hist").innerHTML = `<div class="empty" style="padding:18px">No finished audio yet.</div>`; return; }
+  const list = showAllHist ? h : h.slice(0, 10);
+  // keep what the user is typing in the "time" boxes across refreshes
+  const typed = {}; const focused = document.activeElement && document.activeElement.id;
+  document.querySelectorAll('input[id^="at_"]').forEach(x => { if(x.value) typed[x.id] = x.value; });
+  $("hist").innerHTML = list.map(j => {
+    const f = j.mp3 || j.wav;
+    return `<div class="job done">
+      <div class="top"><span class="title">${esc(j.title)}</span><span class="pill s-done">Done</span></div>
+      <div class="info">${esc(j.length||"")} · ${(j.words||0).toLocaleString()} words · speed ${j.speed} · ${esc(j.finished||"")}</div>
+      ${f?`<audio controls preload="none" data-id="${j.id}" src="/file/${encodeURIComponent(f)}?v=${j.rev||0}"></audio>`:""}
+      ${spotsHtml(j)}
+      <div class="actions">
+        <button class="small" onclick="act('/api/open','${j.id}',{what:'mp3'})">📂 Show in folder</button>
+        ${f?`<a href="/file/${encodeURIComponent(f)}" download><button class="small">⬇ Download</button></a>`:""}
+        <button class="small" onclick="act('/api/requeue','${j.id}');toast('Added to queue again')">↻ Generate again</button>
+        <button class="small" onclick="copyBack('${j.id}')">✎ Copy</button>
+        <button class="small" onclick="if(confirm('Remove from this list? (the audio file stays in the output folder)'))act('/api/forget','${j.id}')">✕ Remove from list</button>
+      </div></div>`;
+  }).join("") + (h.length > 10 ? `<button class="small" onclick="showAllHist=!showAllHist;render()">${showAllHist?"Show less":"Show all "+h.length}</button>` : "");
+  for(const k in typed){ const x = $(k); if(x) x.value = typed[k]; }
+  if(focused && focused.startsWith("at_") && $(focused)){ const x=$(focused); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }
+}
+
+async function refresh(){
+  try{ state = await api("/api/state"); render(); }
+  catch(e){ $("jobs").innerHTML = `<div class="empty">The app is not running. Start E:\\chatterbox\\app.bat again.</div>`; }
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
